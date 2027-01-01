@@ -30,6 +30,7 @@ targets. See [AGENTS.md](AGENTS.md) for scope, role boundaries, and validation.
 
 ## Resources
 
+- [Sample CI](./docs/sample-ci.md) and [automated identity package updates](./docs/maintenance-harness.md)
 - Documentation on learn.microsoft.com
   - [Microsoft identity platform product documentation](https://learn.microsoft.com/azure/active-directory/develop/)
   - [Microsoft Authentication Library (MSAL) documentation](https://learn.microsoft.com/azure/active-directory/develop/msal-overview)

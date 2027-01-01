@@ -1,0 +1,115 @@
+name: Check one identity upgrade candidate
+
+on:
+  workflow_call:
+    inputs:
+      attempt:
+        type: string
+        required: true
+      round:
+        description: 0 tests the version change alone; 1 and 2 add a generated fix.
+        type: number
+        required: true
+      matrix:
+        type: string
+        required: true
+    outputs:
+      passed:
+        value: ${{ jobs.judge.outputs.passed }}
+      proposed:
+        value: ${{ jobs.fix.outputs.proposed }}
+
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: pwsh
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  ATTEMPT: ${{ inputs.attempt }}
+  ROUND: ${{ inputs.round }}
+
+jobs:
+  fix:
+    if: inputs.round > 0
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      copilot-requests: write
+    outputs:
+      proposed: ${{ steps.fix.outputs.proposed }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: ${{ runner.temp }}/in
+      - id: fix
+        run: ./maintenance/Invoke-Updater.ps1 -Phase fix -Attempt $env:ATTEMPT -Round $env:ROUND
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.fix.outputs.proposed == 'true'
+        with:
+          name: fix-${{ inputs.attempt }}-${{ inputs.round }}
+          path: ${{ runner.temp }}/out/fix.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  check:
+    name: ${{ matrix.name }}
+    needs: fix
+    if: ${{ !cancelled() && (inputs.round == 0 || needs.fix.outputs.proposed == 'true') }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      PROJECT: ${{ matrix.project }}
+      SDK: ${{ matrix.sdk }}
+    steps:
+      - name: Keep file bytes identical on every runner
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: ${{ runner.temp }}/in
+      - name: Pin the SDK
+        run: "@{sdk = @{version = $env:SDK; rollForward = 'disable'}} | ConvertTo-Json | Set-Content global.json"
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: ${{ matrix.sdk }}
+      - run: ./maintenance/Invoke-Updater.ps1 -Phase check -Attempt $env:ATTEMPT -Round $env:ROUND -Project $env:PROJECT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: check-${{ inputs.attempt }}-${{ inputs.round }}-${{ matrix.name }}
+          path: ${{ runner.temp }}/out/check.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  judge:
+    needs: [fix, check]
+    if: ${{ !cancelled() && needs.fix.result != 'failure' && needs.check.result != 'failure' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    outputs:
+      passed: ${{ steps.judge.outputs.passed }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: ${{ runner.temp }}/in
+      - id: judge
+        run: ./maintenance/Invoke-Updater.ps1 -Phase judge -Attempt $env:ATTEMPT -Round $env:ROUND
+        env:
+          PROPOSED: ${{ needs.fix.outputs.proposed }}
