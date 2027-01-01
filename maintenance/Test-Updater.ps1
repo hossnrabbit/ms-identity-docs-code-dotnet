@@ -44,6 +44,19 @@ Case 'versions: numeric order, no previews, fallback to earlier minor and major 
     Blocked { Select-StableVersions '5.0.0-rc.1' }
     Blocked { Select-StableVersions '4.0.0', '4.0.0.1' }
 }
+Case 'releases: the package commit is the tagged commit or an ancestor of it' {
+    function Get-PackageMetadata { [pscustomobject]@{ source = 'o/r'; commit = $commit } }
+    function Get-GitHubJson($Endpoint) {
+        switch -Wildcard ($Endpoint) {
+            '*/releases/*' { return @{ tag_name = '4.2.0'; draft = $false; prerelease = $false; body = 'notes' } }
+            '*/git/ref/*' { return @{ object = @{ type = 'commit'; sha = '2' * 40 } } }
+            '*/compare/*' { return @{ status = $status } }
+        }
+    }
+    $status = 'ahead'
+    Equal (Get-ReleaseEvidence $web '4.2.0').commit $commit
+    foreach ($status in 'behind', 'diverged') { Blocked { Get-ReleaseEvidence $web '4.2.0' } }
+}
 Case 'frameworks: declared groups decide, and mobile needs a platform asset' {
     Equal (Test-PackageFramework 'net8.0' @('.NETStandard2.0', 'net9.0')) $true
     Equal (Test-PackageFramework 'net8.0' @('net9.0')) $false
@@ -228,5 +241,5 @@ Case 'end to end: discovery to a rebuilt publication, rejecting stale or altered
         Remove-Item -LiteralPath $fixture -Recurse -Force
     }
 }
-if ($passed -ne 13) { throw "Expected 13 scenarios, got $passed" }
+if ($passed -ne 14) { throw "Expected 14 scenarios, got $passed" }
 Write-Output "$passed offline updater scenarios passed."

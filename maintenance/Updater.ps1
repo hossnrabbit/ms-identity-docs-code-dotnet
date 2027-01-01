@@ -91,15 +91,19 @@ function Get-PackageMetadata([string]$Id, [string]$Version) {
     }
 }
 
-# A release counts as evidence only when the package, tag and published release name the same commit.
+# A release counts as evidence only when the package was built from the tagged commit or one of its ancestors.
+# MSAL builds its packages shortly before tagging, so the two commits can differ.
 function Get-ReleaseEvidence([string]$Id, [string]$Version) {
     $package = Get-PackageMetadata $Id $Version
     $repo = "repos/$($package.source)"
     $release = Get-GitHubJson "$repo/releases/tags/$Version"
     $tag = (Get-GitHubJson "$repo/git/ref/tags/$Version").object
     if ($tag.type -eq 'tag') { $tag = (Get-GitHubJson "$repo/git/tags/$($tag.sha)").object }
-    if ($tag.type -ne 'commit' -or $tag.sha -ne $package.commit -or $release.tag_name -cne $Version -or
-        $release.draft -or $release.prerelease) { Block "$Id $Version release does not match the package commit" }
+    if ($tag.type -ne 'commit' -or $release.tag_name -cne $Version -or $release.draft -or $release.prerelease) {
+        Block "$Id $Version has no matching stable release" }
+    if ($tag.sha -ne $package.commit -and
+        (Get-GitHubJson "$repo/compare/$($package.commit)...$($tag.sha)?per_page=1").status -cne 'ahead') {
+        Block "$Id $Version was not built from its release history" }
     $notes = "$($release.body)"
     $package | Add-Member notes $notes.Substring(0, [Math]::Min(6000, $notes.Length))
     $package | Add-Member release "https://github.com/$($package.source)/releases/tag/$Version"

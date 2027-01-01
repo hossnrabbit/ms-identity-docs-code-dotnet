@@ -4,7 +4,7 @@ The [Update identity packages](../.github/workflows/maintenance-update.yml) work
 
 ## What a run does
 
-1. **Discover.** Lists the direct references in tracked sample projects and the stable, listed NuGet.org releases newer than each. A release counts only if its package, Git tag, and published GitHub release name the same commit. No AI is used. The run ends here, green, if nothing is eligible.
+1. **Discover.** Lists the direct references in tracked sample projects and the stable, listed NuGet.org releases newer than each. A release counts only if it has a published GitHub release and its package was built from the tagged commit or an ancestor of it. No AI is used. The run ends here, green, if nothing is eligible.
 2. **Plan.** An AI planner proposes one version for every eligible reference. A script accepts only verified, newer versions, with all Microsoft.Identity.Web packages in a project on the same version.
 3. **Check the dependency change alone.** Each affected sample builds and runs its tests with the runner and SDK from the Sample CI matrix. Its production advisories are compared with the same audit of the exact base. A new or more severe advisory, or an incomplete audit, rejects the candidate.
 4. **Fix, if needed.** An AI planner diagnoses the actual failures. For build and test failures it also gets the library source before and after the update. A separate AI implementer then writes the edits, and every check runs again. One repair attempt is allowed.
