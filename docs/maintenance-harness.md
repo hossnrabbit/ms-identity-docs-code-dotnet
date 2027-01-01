@@ -27,9 +27,9 @@ These rules narrow what a reviewer must check but do not replace the review. Pas
 The pull request and the run summary name each skipped project with the reason:
 
 - An open pull request to `main` already changes the project file.
-- The newest release has no compatible target, for example no Android asset for the .NET 6 MAUI sample.
+- The newest release has no target that is compatible with the project.
 - The project has a `packages.lock.json` file, a conditional reference, or a version format that the updater does not support.
-- The project is missing from the Sample CI matrix.
+- The project is missing from the Sample CI matrix, as `xplat-maui` is.
 
 Floating references such as `4.*` change only when a new major version is released. All eligible projects are updated together, so one project that cannot be fixed blocks the others until someone resolves it.
 

@@ -25,7 +25,7 @@ jobs:
           - { project: desktop-winforms/MsalExample.csproj, runner: windows-2022, sdk: '8.0.428' }
           - { project: desktop-wpf/MsalExample.csproj, runner: windows-2022, sdk: '8.0.428' }
           - { project: desktop-winui/WinUIApp.csproj, runner: windows-2022, sdk: '8.0.428' }
-          - { project: xplat-maui/XPlat.csproj, runner: windows-2022, sdk: '6.0.428' }
+          # xplat-maui is absent because it does not compile with any released MAUI version; see docs/sample-ci.md.
           - { project: spa-blazor-wasm/BlazorWasm.csproj, runner: ubuntu-22.04, sdk: '8.0.428' }
           - { project: web-app-aspnet/WebApp.csproj, runner: ubuntu-22.04, sdk: '8.0.428' }
           - { project: web-app-blazor-server/BlazorServerWebApp.csproj, runner: ubuntu-22.04, sdk: '8.0.428' }

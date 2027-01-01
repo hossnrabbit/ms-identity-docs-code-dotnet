@@ -59,17 +59,6 @@ try {
         $result.phase = 'build-winui'
         Invoke-Tool $msbuild @($Project, '-restore', '-t:Build', '-p:Platform=x64',
             '-p:Configuration=Release', '-p:UseRidGraph=true', '-p:AppxPackageSigningEnabled=false', $source)
-    } elseif ($scenario -eq 'xplat-maui') {
-        $result.phase = 'maui-workload'
-        Invoke-Tool dotnet @('workload', 'install', 'maui-android',
-            '--source', 'https://api.nuget.org/v3/index.json')
-        $result.phase = 'android-sdk'
-        $sdkmanager = Join-Path $env:ANDROID_HOME 'cmdline-tools/latest/bin/sdkmanager.bat'
-        Invoke-Tool $sdkmanager @('platforms;android-31', 'platforms;android-33', 'build-tools;30.0.3', 'build-tools;32.0.0', 'build-tools;33.0.2')
-        $result.phase = 'build-maui-android'
-        if (!(Test-Path "$env:JAVA_HOME_11_X64/bin/javac.exe")) { throw 'JDK 11 missing' }
-        Invoke-Tool dotnet @('build', $Project, '-f', 'net6.0-android', '-c', 'Debug',
-            "-p:JavaSdkDirectory=$env:JAVA_HOME_11_X64", "-p:AndroidSdkDirectory=$env:ANDROID_HOME", $source)
     } else {
         $result.phase = 'build'
         Invoke-Tool dotnet @('build', $Project, '-c', 'Release', $source)

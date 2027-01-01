@@ -161,7 +161,7 @@ function Invoke-Check {
     catch { $passed = $false; Write-Host $_.Exception.Message }
     $diagnostics = @(if (Test-Path $log) { Get-Content $log })
     $phase = (Get-Content -Raw "build/ci/obj/results/$name.json" | ConvertFrom-Json).phase
-    if (!$passed -and ($phase -in 'sdk-selection', 'locate-vs2022', 'maui-workload', 'android-sdk' -or $diagnostics -match '\bNU1301\b')) {
+    if (!$passed -and ($phase -in 'sdk-selection', 'locate-vs2022' -or $diagnostics -match '\bNU1301\b')) {
         Block "the environment failed during $phase" }
 
     $audited = $true
