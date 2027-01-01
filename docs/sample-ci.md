@@ -9,7 +9,7 @@ Each row is a separate required job, not a solution-wide build. Paths below are 
 | Sample/project | Direct identity package(s) | Target / CI runner | PR command, expected behavior and coverage | Additional resources for real behavior |
 |---|---|---|---|---|
 | `console-cli/cli.csproj` | MSAL 4.64.0 | .NET 8 / Linux | B: compile device-code Graph client; no sign-in | Public client, user, delegated Graph `User.Read` |
-| `console-daemon/Cli.csproj` | IdWeb.TokenCache 3.1.0 (MSAL is transitive) | .NET 8 / Linux | B: compile app-only Graph client; live is a separate protected check | Confidential client, own application object, approved Graph application access |
+| `console-daemon/Cli.csproj` | IdWeb.TokenCache 3.1.0 (MSAL is transitive) | .NET 8 / Linux | B: compile app-only Graph client | Confidential client, own application object, approved Graph application access |
 | `desktop-winforms/MsalExample.csproj` | MSAL 4.* | .NET 8 Windows / VS 2022 image | B: compile WinForms sign-in/Graph UI | Desktop session, public client and user |
 | `desktop-wpf/MsalExample.csproj` | MSAL 4.* | .NET 8 Windows / VS 2022 image | B: compile WPF sign-in/Graph UI | Desktop session, public client and user |
 | `desktop-winui/WinUIApp.csproj` | MSAL 4.* | .NET 8 Windows 10.0.17763 / VS 2022 image | Full MSBuild `-restore -t:Build -p:Platform=x64`: compile XAML; no signed-package or UI test | WinUI tooling, installed app, public client and user |
@@ -33,4 +33,4 @@ Select the exact SDK in the workflow matrix (`global.json` with `rollForward: di
 
 Every matrix leg retains its own JSON result for seven days, including on failure. Look for its commit, failed phase, exit code, recognized diagnostic codes and native test counters. Raw console output, TRX attachments, binlogs and environment/config dumps are not published. Re-run the failing native command locally for full diagnostics. Missing results, zero/fewer-than-required cases, skipped cases and failed tests fail a required native suite. The separate offline updater job runs its own fail-closed test runner, independent of sample builds.
 
-The original repository had per-project entry points and setup READMEs, no solution, test runner, package lockfiles or Actions workflows; existing Dependabot configuration is unchanged. Design reference: [protected sample pipeline at `6d7240e`](https://github.com/Azure-Samples/active-directory-aspnetcore-webapp-openidconnect-v2/blob/6d7240ee0aebf52c260a26e65c6d212d643468f1/build/azure-pipelines-sample-e2e.yml). Check the actual run on the intended PR SHA before reporting PASS; configuration alone does not establish a successful hosted or live run.
+Check the run on the pull request's head commit before you report a pass.

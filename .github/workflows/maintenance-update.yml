@@ -1,23 +1,11 @@
-name: Maintain direct identity packages
-on:
-  workflow_dispatch:
-    inputs:
-      sample:
-        description: Fixed-version sample to inspect (one project per PR)
-        type: choice
-        required: true
-        options:
-          - console-cli
-          - console-daemon
-          - web-api
-          - web-api-obo-client
-          - web-api-obo-user
-          - web-app-aspnet
-          - web-app-blazor-server
+name: Update identity packages
 
-permissions:
-  contents: read
-  pull-requests: read
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
 concurrency:
   group: identity-maintenance
   cancel-in-progress: false
@@ -25,122 +13,98 @@ defaults:
   run:
     shell: pwsh
 env:
-  SAMPLE: ${{ inputs.sample }}
-  FORK_TEST_REPOSITORY: ${{ vars.MAINTENANCE_FORK_TEST_REPOSITORY }}
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
 
 jobs:
-  plan:
-    if: github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' && (github.repository == 'Azure-Samples/ms-identity-docs-code-dotnet' || (github.repository == 'hossnrabbit/ms-identity-docs-code-dotnet' && vars.MAINTENANCE_FORK_TEST_REPOSITORY == github.repository))
-    runs-on: ubuntu-latest
+  discover:
+    if: github.ref == 'refs/heads/main' && (github.repository == 'Azure-Samples/ms-identity-docs-code-dotnet' || github.repository == 'hossnrabbit/ms-identity-docs-code-dotnet')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
-      decision: ${{ steps.plan.outputs.decision }}
-      fingerprint: ${{ steps.plan.outputs.fingerprint }}
-      path: ${{ steps.plan.outputs.path }}
-      sdk: ${{ steps.plan.outputs.sdk }}
+      latest: ${{ steps.discover.outputs.latest }}
+      earlier: ${{ steps.discover.outputs.earlier }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-      - id: plan
-        run: ./maintenance/Invoke-Updater.ps1 -Phase plan -Sample $env:SAMPLE
+      - id: discover
+        run: ./maintenance/Invoke-Updater.ps1 -Phase discover
         env:
           GH_TOKEN: ${{ github.token }}
-
-  implement:
-    needs: plan
-    if: needs.plan.outputs.decision == 'update'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          persist-credentials: false
-      - run: ./maintenance/Invoke-Updater.ps1 -Phase implement -Sample $env:SAMPLE
-        env:
-          EXPECTED_FINGERPRINT: ${{ needs.plan.outputs.fingerprint }}
-          GH_TOKEN: ${{ github.token }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: candidate
-          path: ${{ runner.temp }}/candidate/manifest
+          name: evidence
+          path: ${{ runner.temp }}/out/evidence.json
           if-no-files-found: error
-          retention-days: 1
+          overwrite: true
+          retention-days: 14
 
-  validate:
-    needs: [plan, implement]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: candidate
-          path: ${{ runner.temp }}/candidate
-      - run: ./maintenance/Invoke-Updater.ps1 -Phase verify -Sample $env:SAMPLE
-        env:
-          EXPECTED_FINGERPRINT: ${{ needs.plan.outputs.fingerprint }}
-          GH_TOKEN: ${{ github.token }}
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with:
-          dotnet-version: ${{ needs.plan.outputs.sdk }}
-      - name: Restore and compile without changing target framework
-        env:
-          PROJECT: ${{ needs.plan.outputs.path }}
-          SDK: ${{ needs.plan.outputs.sdk }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $version = dotnet --list-sdks | ForEach-Object { ($_ -split ' ')[0] } |
-            Where-Object { $_ -like $env:SDK.Replace('.x','.*') } | Sort-Object { [version]$_ } | Select-Object -Last 1
-          if (!$version) { throw 'Required SDK not installed' }
-          dotnet new globaljson --sdk-version $version
-          dotnet restore $env:PROJECT --source https://api.nuget.org/v3/index.json '-p:WarningsAsErrors=NU1605%3BNU1701%3BNU1603%3BNU1608'
-          dotnet build $env:PROJECT --configuration Release --no-restore
-          ./maintenance/Test-Updater.ps1
+  latest:
+    needs: discover
+    if: needs.discover.outputs.latest == 'true'
+    permissions:
+      contents: read
+      copilot-requests: write
+    uses: ./.github/workflows/maintenance-candidate.yml
+    with:
+      attempt: latest
+
+  earlier:
+    needs: [discover, latest]
+    if: needs.latest.outputs.passed == 'false' && needs.discover.outputs.earlier == 'true'
+    permissions:
+      contents: read
+      copilot-requests: write
+    uses: ./.github/workflows/maintenance-candidate.yml
+    with:
+      attempt: earlier
 
   publish:
-    needs: [plan, validate]
-    runs-on: ubuntu-latest
+    needs: [latest, earlier]
+    if: ${{ !cancelled() && needs.latest.result == 'success' && (needs.latest.outputs.passed == 'true' || (needs.earlier.result == 'success' && needs.earlier.outputs.passed == 'true')) }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
     environment: maintenance-publisher
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      ATTEMPT: ${{ needs.latest.outputs.passed == 'true' && 'latest' || 'earlier' }}
+      ROUND: ${{ needs.latest.outputs.passed == 'true' && needs.latest.outputs.round || needs.earlier.outputs.round }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-      - id: prepare
-        run: ./maintenance/Invoke-Updater.ps1 -Phase prepare -Sample $env:SAMPLE
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: ${{ runner.temp }}/in
+      - name: Rebuild and recheck the passing candidate
+        run: ./maintenance/Invoke-Updater.ps1 -Phase prepare -Attempt $env:ATTEMPT -Round $env:ROUND
         env:
-          EXPECTED_FINGERPRINT: ${{ needs.plan.outputs.fingerprint }}
           GH_TOKEN: ${{ github.token }}
-      - name: Mint repository-only installation token
+      - name: Mint a token for this repository only
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.MAINTENANCE_APP_CLIENT_ID }}
           private-key: ${{ secrets.MAINTENANCE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Recheck installation identity, current base and overlap
+      - name: Push the branch and open the pull request
+        run: ./maintenance/Invoke-Updater.ps1 -Phase publish
         env:
-          SLUG: ${{ steps.app.outputs.app-slug }}
-          GH_TOKEN: ${{ github.token }}
-          PROJECT: ${{ needs.plan.outputs.path }}
-        run: |
-          . ./maintenance/Updater.ps1
-          $expected = if ($env:GITHUB_REPOSITORY -ceq 'hossnrabbit/ms-identity-docs-code-dotnet') {
-            'hossnrabbit-sample-maintenance-test'
-          } else { 'id4s-sample-maintenance-automation' }
-          if ($env:SLUG -cne $expected) { throw 'Unexpected installation' }
-          if ((Get-GitHubJson "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main").object.sha -cne $env:GITHUB_SHA -or
-              (Test-Overlap $env:GITHUB_REPOSITORY main $env:PROJECT)) { throw 'BLOCKED: stale or duplicate candidate' }
-      - name: Push new branch and open same-repository draft
-        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          EXPECTED_SLUG: ${{ vars.FORK_MAINTENANCE_APP_SLUG || 'id4s-sample-maintenance-automation' }}
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          BRANCH: ${{ steps.prepare.outputs.branch }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $repo = $env:GITHUB_REPOSITORY
-          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push "--force-with-lease=refs/heads/$($env:BRANCH):" "https://github.com/$repo.git" "HEAD:refs/heads/$env:BRANCH"
-          gh pr create --repo $repo --base main --head $env:BRANCH --draft --title "Update direct identity dependencies in $env:SAMPLE" --body-file "$env:RUNNER_TEMP/body.md"
+
+  rejected:
+    needs: [latest, earlier, publish]
+    if: ${{ !cancelled() && needs.latest.result == 'success' && needs.earlier.result != 'failure' && needs.publish.result == 'skipped' }}
+    runs-on: ubuntu-22.04
+    permissions: {}
+    steps:
+      - run: throw 'Every candidate was rejected. See the job summaries for the failures.'

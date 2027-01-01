@@ -89,7 +89,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           pwsh -NoProfile -File maintenance/Test-Updater.ps1
-          pwsh -NoProfile -File build/live/Test-HeadGuard.ps1
       - name: Record harness outcome
         if: always()
         shell: pwsh

@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Project,
-    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Sdk
+    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Sdk,
+    # Local file for failing tool output. Callers decide whether it is safe to publish.
+    [string]$DiagnosticsPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,16 +18,34 @@ $result = [ordered]@{
 }
 $codes = [Collections.Generic.SortedSet[string]]::new()
 
+function Save-Diagnostics([string[]]$Output) {
+    $lines = @($Output | Where-Object { $_ -match '\berror [A-Z]+\d+\b' } | ForEach-Object Trim | Select-Object -Unique)
+    if (!$lines.Count) {
+        # Test failures have no error code; keep the text from the first failed case onward.
+        $first = [Array]::FindIndex($Output, [Predicate[string]] { $args[0] -match '^\s*Failed ' })
+        $lines = @(if ($first -ge 0) { $Output[$first..($Output.Count - 1)] } else { $Output | Select-Object -Last 60 })
+    }
+    $lines | Select-Object -First 60 | ForEach-Object {
+        $line = $_.Replace("$PWD", '.')
+        $line.Substring(0, [Math]::Min(500, $line.Length))
+    } | Set-Content -LiteralPath $DiagnosticsPath
+}
+
 function Invoke-Tool([string]$Tool, [string[]]$Arguments) {
     Write-Host "[$scenario] $($result.phase)"
+    $output = [Collections.Generic.List[string]]::new()
     & $Tool @Arguments 2>&1 | ForEach-Object {
+        $output.Add("$_")
         # Publish only known diagnostic-code formats, never free-form build/test output.
         if ("$_" -match '\berror ((?:CS|MSB|NETSDK|NU|XA|APT|WMC|APPX|XFC|XLS)\d{3,5})\b') {
             [void]$codes.Add($Matches[1])
         }
     }
     $result.exitCode = $LASTEXITCODE
-    if ($LASTEXITCODE -ne 0) { throw 'Tool failed' }
+    if ($LASTEXITCODE -ne 0) {
+        if ($DiagnosticsPath) { Save-Diagnostics $output }
+        throw 'Tool failed'
+    }
 }
 
 try {
@@ -41,7 +61,7 @@ try {
             '-p:Configuration=Release', '-p:UseRidGraph=true', '-p:AppxPackageSigningEnabled=false', $source)
     } elseif ($scenario -eq 'xplat-maui') {
         $result.phase = 'maui-workload'
-        Invoke-Tool dotnet @('workload', 'install', 'maui-android', '--skip-manifest-update',
+        Invoke-Tool dotnet @('workload', 'install', 'maui-android',
             '--source', 'https://api.nuget.org/v3/index.json')
         $result.phase = 'android-sdk'
         $sdkmanager = Join-Path $env:ANDROID_HOME 'cmdline-tools/latest/bin/sdkmanager.bat'

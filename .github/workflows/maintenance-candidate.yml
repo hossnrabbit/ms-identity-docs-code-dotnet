@@ -1,0 +1,87 @@
+name: Evaluate one identity upgrade
+
+on:
+  workflow_call:
+    inputs:
+      attempt:
+        type: string
+        required: true
+    outputs:
+      passed:
+        value: ${{ jobs.dependency.outputs.passed == 'true' || jobs.fix.outputs.passed == 'true' || jobs.repair.outputs.passed == 'true' }}
+      round:
+        value: ${{ jobs.dependency.outputs.passed == 'true' && '0' || jobs.fix.outputs.passed == 'true' && '1' || '2' }}
+
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: pwsh
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  plan:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      copilot-requests: write
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: ${{ runner.temp }}/in
+      - id: plan
+        run: ./maintenance/Invoke-Updater.ps1 -Phase plan -Attempt $env:ATTEMPT
+        env:
+          ATTEMPT: ${{ inputs.attempt }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: plan-${{ inputs.attempt }}
+          path: ${{ runner.temp }}/out/plan.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  dependency:
+    name: dependency only
+    needs: plan
+    permissions:
+      contents: read
+      copilot-requests: write
+    uses: ./.github/workflows/maintenance-round.yml
+    with:
+      attempt: ${{ inputs.attempt }}
+      round: 0
+      matrix: ${{ needs.plan.outputs.matrix }}
+
+  fix:
+    needs: [plan, dependency]
+    if: needs.dependency.outputs.passed == 'false'
+    permissions:
+      contents: read
+      copilot-requests: write
+    uses: ./.github/workflows/maintenance-round.yml
+    with:
+      attempt: ${{ inputs.attempt }}
+      round: 1
+      matrix: ${{ needs.plan.outputs.matrix }}
+
+  repair:
+    needs: [plan, fix]
+    if: needs.fix.outputs.passed == 'false' && needs.fix.outputs.proposed == 'true'
+    permissions:
+      contents: read
+      copilot-requests: write
+    uses: ./.github/workflows/maintenance-round.yml
+    with:
+      attempt: ${{ inputs.attempt }}
+      round: 2
+      matrix: ${{ needs.plan.outputs.matrix }}
